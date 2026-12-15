@@ -1,0 +1,1986 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Buck Converter Simulator v2 — Realistic LM2596 &amp; LTspice Benchmark Lab</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif'],
+            mono: ['JetBrains Mono', 'ui-monospace', 'SFMono-Regular', 'monospace'],
+          },
+          colors: {
+            lab: {
+              bg: '#090d16',
+              panel: '#0f172a',
+              card: '#131c31',
+              border: '#1e293b',
+              accent: '#38bdf8',
+              amber: '#f59e0b',
+              emerald: '#10b981',
+              rose: '#f43f5e',
+              violet: '#a78bfa',
+            }
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    body {
+      background-color: #090d16;
+      color: #e2e8f0;
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      overflow-x: hidden;
+    }
+
+    input[type="range"].lab-slider {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 100%;
+      height: 6px;
+      border-radius: 9999px;
+      background: #1e293b;
+      outline: none;
+      cursor: pointer;
+    }
+    input[type="range"].lab-slider::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 15px;
+      height: 15px;
+      border-radius: 50%;
+      background: #38bdf8;
+      border: 2px solid #0f172a;
+      box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.35);
+      cursor: pointer;
+      transition: transform 0.12s ease, background-color 0.12s ease;
+    }
+    input[type="range"].lab-slider::-webkit-slider-thumb:hover {
+      transform: scale(1.12);
+      background: #7dd3fc;
+    }
+    input[type="range"].lab-slider::-moz-range-thumb {
+      width: 15px;
+      height: 15px;
+      border-radius: 50%;
+      background: #38bdf8;
+      border: 2px solid #0f172a;
+      box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.35);
+      cursor: pointer;
+    }
+
+    input[type="number"].lab-num::-webkit-inner-spin-button,
+    input[type="number"].lab-num::-webkit-outer-spin-button {
+      -webkit-appearance: none;
+      margin: 0;
+    }
+    input[type="number"].lab-num {
+      -moz-appearance: textfield;
+    }
+
+    @keyframes flowDashForward {
+      to {
+        stroke-dashoffset: -28;
+      }
+    }
+    .flow-active {
+      stroke-dasharray: 7 7;
+      animation: flowDashForward 0.65s linear infinite;
+    }
+    .flow-paused {
+      animation-play-state: paused !important;
+    }
+
+    canvas.scope-canvas {
+      display: block;
+      width: 100%;
+      border-radius: 0.5rem;
+      background: #060a12;
+    }
+  </style>
+</head>
+<body class="min-h-screen antialiased selection:bg-sky-500/30 selection:text-sky-200">
+  <!-- Top Engineering Lab Header -->
+  <header class="border-b border-slate-800/90 bg-slate-950/90 backdrop-blur sticky top-0 z-30">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <div class="w-9 h-9 rounded-lg bg-sky-500/15 border border-sky-400/30 flex items-center justify-center text-sky-400 font-mono font-bold text-xs">
+          LM2596
+        </div>
+        <div>
+          <div class="flex items-center gap-2 flex-wrap">
+            <h1 id="t-title" class="text-base sm:text-lg font-semibold tracking-tight text-white">
+              Buck Converter Simulator v2 — Realistic Power Lab
+            </h1>
+            <span class="text-[11px] font-mono px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-300 border border-amber-400/30">
+              UTM RBC • 24V → 5V–12V
+            </span>
+          </div>
+          <p id="t-subtitle" class="text-xs text-slate-400">
+            Capacitor ESR ripple, Schottky Vf &amp; DCR losses, closed-loop load transient &amp; LTspice benchmark parity
+          </p>
+        </div>
+      </div>
+
+      <!-- Toolbar: Model Mode + Benchmark + Pause/Reset + Language -->
+      <div class="flex flex-wrap items-center gap-2">
+        <!-- Realistic vs Idealized Mode Toggle -->
+        <div class="inline-flex rounded-lg bg-slate-900 p-1 border border-slate-800" role="group" aria-label="Simulation Model Mode">
+          <button
+            id="mode-realistic"
+            type="button"
+            class="px-2.5 py-1 rounded-md text-xs font-medium transition bg-amber-500 text-slate-950 font-semibold"
+          >
+            Realistic (ESR + Losses)
+          </button>
+          <button
+            id="mode-ideal"
+            type="button"
+            class="px-2.5 py-1 rounded-md text-xs font-medium transition text-slate-400 hover:text-white"
+          >
+            Idealized
+          </button>
+        </div>
+
+        <button
+          id="btn-benchmark"
+          type="button"
+          class="px-3 py-1.5 rounded-lg text-xs font-mono font-semibold bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/40 transition"
+          title="Load 24V->12V, 150kHz, 68uH, 470uF, 95mOhm ESR Benchmark"
+        >
+          <span id="t-bench-label">⚡ LTspice Benchmark</span>
+        </button>
+
+        <button
+          id="btn-pause"
+          type="button"
+          class="px-2.5 py-1.5 rounded-lg text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition flex items-center gap-1"
+        >
+          <span id="pause-icon">⏸</span>
+          <span id="t-pause-label">Pause</span>
+        </button>
+
+        <button
+          id="btn-reset"
+          type="button"
+          class="px-2.5 py-1.5 rounded-lg text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 transition"
+        >
+          <span id="t-reset-label">Reset</span>
+        </button>
+
+        <div class="inline-flex rounded-lg bg-slate-900 p-1 border border-slate-800" role="group" aria-label="Language Toggle">
+          <button
+            id="lang-en"
+            type="button"
+            class="px-2.5 py-1 rounded-md text-xs font-medium transition bg-sky-500 text-slate-950 font-semibold"
+          >
+            EN
+          </button>
+          <button
+            id="lang-zh"
+            type="button"
+            class="px-2.5 py-1 rounded-md text-xs font-medium transition text-slate-400 hover:text-white"
+          >
+            中文
+          </button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <main class="max-w-7xl mx-auto px-4 sm:px-6 py-5 space-y-5">
+    <!-- Top Live Metrics Strip (6 Cards) -->
+    <section aria-label="Live Calculated Metrics" class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+      <!-- Real Duty Cycle -->
+      <div class="rounded-xl bg-slate-900/90 border border-slate-800 p-3.5">
+        <div class="flex items-center justify-between text-[11px] text-slate-400 font-medium">
+          <span id="t-m-duty">Duty Cycle (D)</span>
+          <span id="metric-duty-tag" class="font-mono text-sky-400">REAL</span>
+        </div>
+        <div id="metric-duty" class="mt-1.5 text-xl font-mono font-semibold text-white">54.3%</div>
+        <div id="metric-duty-sub" class="mt-0.5 text-[11px] font-mono text-slate-400">Ton: 3.62 µs (Id: 50.0%)</div>
+      </div>
+
+      <!-- Conduction Mode CCM / DCM -->
+      <div class="rounded-xl bg-slate-900/90 border border-slate-800 p-3.5">
+        <div class="flex items-center justify-between text-[11px] text-slate-400 font-medium">
+          <span id="t-m-mode">Conduction Mode</span>
+          <span class="font-mono text-slate-500">i_L</span>
+        </div>
+        <div class="mt-1.5 flex items-center gap-2">
+          <span id="metric-mode-badge" class="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-mono font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+            CCM
+          </span>
+          <span id="metric-icrit-mini" class="text-[11px] font-mono text-slate-400">Icrit: 0.29A</span>
+        </div>
+        <div id="metric-mode-sub" class="mt-1 text-[11px] text-slate-400 truncate">Continuous current</div>
+      </div>
+
+      <!-- Inductor Ripple Current -->
+      <div class="rounded-xl bg-slate-900/90 border border-slate-800 p-3.5">
+        <div class="flex items-center justify-between text-[11px] text-slate-400 font-medium">
+          <span id="t-m-ripple-i">Inductor Ripple (ΔiL)</span>
+          <span class="font-mono text-amber-400">ΔI</span>
+        </div>
+        <div id="metric-dil" class="mt-1.5 text-xl font-mono font-semibold text-amber-300">0.59 A</div>
+        <div id="metric-ipeak" class="mt-0.5 text-[11px] font-mono text-slate-400">Pk: 1.79 A | Vl: 1.21 A</div>
+      </div>
+
+      <!-- Load Current & Output Power -->
+      <div class="rounded-xl bg-slate-900/90 border border-slate-800 p-3.5">
+        <div class="flex items-center justify-between text-[11px] text-slate-400 font-medium">
+          <span id="t-m-avg-i">Load Current (Iload)</span>
+          <span class="font-mono text-emerald-400">Pout</span>
+        </div>
+        <div id="metric-iout" class="mt-1.5 text-xl font-mono font-semibold text-emerald-300">1.50 A</div>
+        <div id="metric-pout" class="mt-0.5 text-[11px] font-mono text-slate-400">Pout: 18.00 W</div>
+      </div>
+
+      <!-- Output Voltage Ripple (Total = ESR + Cap) -->
+      <div class="rounded-xl bg-slate-900/90 border border-slate-800 p-3.5">
+        <div class="flex items-center justify-between text-[11px] text-slate-400 font-medium">
+          <span id="t-m-ripple-v">Total Ripple (ΔVout)</span>
+          <span class="font-mono text-violet-400">ESR+C</span>
+        </div>
+        <div id="metric-dvout" class="mt-1.5 text-xl font-mono font-semibold text-violet-300">57.0 mV</div>
+        <div id="metric-dvout-sub" class="mt-0.5 text-[11px] font-mono text-slate-400">ESR: 55.9mV | C: 1.0mV</div>
+      </div>
+
+      <!-- Realistic Efficiency vs LDO -->
+      <div class="rounded-xl bg-slate-900/90 border border-slate-800 p-3.5">
+        <div class="flex items-center justify-between text-[11px] text-slate-400 font-medium">
+          <span id="t-m-eff">Buck Efficiency (η)</span>
+          <span class="font-mono text-sky-400">LOSS</span>
+        </div>
+        <div id="metric-eff" class="mt-1.5 text-xl font-mono font-semibold text-sky-300">86.4%</div>
+        <div id="metric-ldo-eff" class="mt-0.5 text-[11px] font-mono text-rose-300/90">Loss: 2.84W (LDO: 50.0%)</div>
+      </div>
+    </section>
+
+    <!-- Main 12-Column Grid: Left Controls (4 cols) + Right Schematic, Scope & Losses (8 cols) -->
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+      <!-- Parameter Controls Panel (Direct Numeric + Slider for ALL parameters) -->
+      <section class="lg:col-span-4 rounded-xl bg-slate-900/90 border border-slate-800 p-4 sm:p-5 space-y-4">
+        <div class="flex items-center justify-between border-b border-slate-800 pb-2.5">
+          <h2 id="t-params-title" class="text-sm font-semibold uppercase tracking-wider text-slate-200">
+            Circuit &amp; Component Parameters
+          </h2>
+          <span id="t-direct-hint" class="text-[10px] font-mono text-sky-400">TYPE OR SLIDE</span>
+        </div>
+
+        <!-- 1. Vin -->
+        <div class="space-y-1">
+          <div class="flex items-center justify-between gap-2">
+            <label for="num-vin" id="t-lbl-vin" class="text-xs font-medium text-slate-300">
+              Input Voltage (V<sub>in</sub>)
+            </label>
+            <div class="flex items-center gap-1">
+              <input
+                id="num-vin"
+                type="number"
+                min="6"
+                max="40"
+                step="any"
+                value="24"
+                class="lab-num w-20 px-2 py-1 text-right font-mono text-xs rounded bg-slate-950 border border-slate-700 text-sky-300 focus:border-sky-400 focus:outline-none"
+              />
+              <span class="text-xs font-mono text-slate-400 w-6">V</span>
+            </div>
+          </div>
+          <input id="input-vin" type="range" min="12" max="36" step="0.5" value="24" class="lab-slider" />
+        </div>
+
+        <!-- 2. Vout + Quick Presets -->
+        <div class="space-y-1.5">
+          <div class="flex items-center justify-between gap-2">
+            <label for="num-vout" id="t-lbl-vout" class="text-xs font-medium text-slate-300">
+              Target Output Voltage (V<sub>out</sub>)
+            </label>
+            <div class="flex items-center gap-1">
+              <input
+                id="num-vout"
+                type="number"
+                min="1.23"
+                max="24"
+                step="any"
+                value="12"
+                class="lab-num w-20 px-2 py-1 text-right font-mono text-xs rounded bg-slate-950 border border-slate-700 text-emerald-300 focus:border-emerald-400 focus:outline-none"
+              />
+              <span class="text-xs font-mono text-slate-400 w-6">V</span>
+            </div>
+          </div>
+          <input id="input-vout" type="range" min="5" max="12" step="0.1" value="12" class="lab-slider" />
+          <div class="flex items-center justify-between gap-2 pt-0.5">
+            <span id="t-presets-lbl" class="text-[11px] text-slate-400">Presets:</span>
+            <div class="flex items-center gap-1.5">
+              <button type="button" data-preset-vout="5" class="preset-vout-btn px-2.5 py-0.5 rounded text-xs font-mono font-medium bg-slate-800 hover:bg-emerald-500/20 hover:text-emerald-300 text-slate-300 border border-slate-700 transition">
+                5V
+              </button>
+              <button type="button" data-preset-vout="9" class="preset-vout-btn px-2.5 py-0.5 rounded text-xs font-mono font-medium bg-slate-800 hover:bg-emerald-500/20 hover:text-emerald-300 text-slate-300 border border-slate-700 transition">
+                9V
+              </button>
+              <button type="button" data-preset-vout="12" class="preset-vout-btn px-2.5 py-0.5 rounded text-xs font-mono font-medium bg-emerald-500/20 text-emerald-300 border border-emerald-500/50 transition">
+                12V
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- 3. Switching Frequency f (kHz) -->
+        <div class="space-y-1">
+          <div class="flex items-center justify-between gap-2">
+            <label for="num-fsw" id="t-lbl-fsw" class="text-xs font-medium text-slate-300">
+              Switching Frequency (f<sub>sw</sub>)
+            </label>
+            <div class="flex items-center gap-1">
+              <input
+                id="num-fsw"
+                type="number"
+                min="10"
+                max="1000"
+                step="any"
+                value="150"
+                class="lab-num w-20 px-2 py-1 text-right font-mono text-xs rounded bg-slate-950 border border-slate-700 text-amber-300 focus:border-amber-400 focus:outline-none"
+              />
+              <span class="text-xs font-mono text-slate-400 w-6">kHz</span>
+            </div>
+          </div>
+          <input id="input-fsw" type="range" min="20" max="500" step="5" value="150" class="lab-slider" />
+        </div>
+
+        <!-- 4. Inductance L (uH) -->
+        <div class="space-y-1">
+          <div class="flex items-center justify-between gap-2">
+            <label for="num-l" id="t-lbl-l" class="text-xs font-medium text-slate-300">
+              Inductance (L)
+            </label>
+            <div class="flex items-center gap-1">
+              <input
+                id="num-l"
+                type="number"
+                min="1"
+                max="1000"
+                step="any"
+                value="68"
+                class="lab-num w-20 px-2 py-1 text-right font-mono text-xs rounded bg-slate-950 border border-slate-700 text-amber-300 focus:border-amber-400 focus:outline-none"
+              />
+              <span class="text-xs font-mono text-slate-400 w-6">µH</span>
+            </div>
+          </div>
+          <input id="input-l" type="range" min="10" max="220" step="1" value="68" class="lab-slider" />
+        </div>
+
+        <!-- 5. Output Capacitance C (uF) -->
+        <div class="space-y-1">
+          <div class="flex items-center justify-between gap-2">
+            <label for="num-c" id="t-lbl-c" class="text-xs font-medium text-slate-300">
+              Output Capacitance (C<sub>out</sub>)
+            </label>
+            <div class="flex items-center gap-1">
+              <input
+                id="num-c"
+                type="number"
+                min="1"
+                max="5000"
+                step="any"
+                value="470"
+                class="lab-num w-20 px-2 py-1 text-right font-mono text-xs rounded bg-slate-950 border border-slate-700 text-violet-300 focus:border-violet-400 focus:outline-none"
+              />
+              <span class="text-xs font-mono text-slate-400 w-6">µF</span>
+            </div>
+          </div>
+          <input id="input-c" type="range" min="10" max="1000" step="10" value="470" class="lab-slider" />
+        </div>
+
+        <!-- 6. Capacitor ESR (mOhm) -->
+        <div class="space-y-1">
+          <div class="flex items-center justify-between gap-2">
+            <label for="num-esr" id="t-lbl-esr" class="text-xs font-medium text-slate-300">
+              Capacitor ESR (R<sub>ESR</sub>)
+            </label>
+            <div class="flex items-center gap-1">
+              <input
+                id="num-esr"
+                type="number"
+                min="0"
+                max="1000"
+                step="any"
+                value="95"
+                class="lab-num w-20 px-2 py-1 text-right font-mono text-xs rounded bg-slate-950 border border-slate-700 text-violet-300 focus:border-violet-400 focus:outline-none"
+              />
+              <span class="text-xs font-mono text-slate-400 w-6">mΩ</span>
+            </div>
+          </div>
+          <input id="input-esr" type="range" min="5" max="300" step="1" value="95" class="lab-slider" />
+        </div>
+
+        <!-- 7. Load Current Iload (A) + Load Transient Step Test -->
+        <div class="space-y-2 pt-2 border-t border-slate-800/80">
+          <div class="flex items-center justify-between gap-2">
+            <label for="num-iload" id="t-lbl-iload" class="text-xs font-medium text-slate-300">
+              Load Current (I<sub>load</sub>)
+            </label>
+            <div class="flex items-center gap-1">
+              <input
+                id="num-iload"
+                type="number"
+                min="0.01"
+                max="10"
+                step="any"
+                value="1.5"
+                class="lab-num w-20 px-2 py-1 text-right font-mono text-xs rounded bg-slate-950 border border-slate-700 text-emerald-300 focus:border-emerald-400 focus:outline-none"
+              />
+              <span class="text-xs font-mono text-slate-400 w-6">A</span>
+            </div>
+          </div>
+          <input id="input-iload" type="range" min="0.05" max="5.0" step="0.05" value="1.5" class="lab-slider" />
+
+          <!-- Load Transient Step Trigger Button -->
+          <div class="flex items-center justify-between gap-2 pt-0.5">
+            <span class="text-[11px] font-mono text-slate-400" id="t-rload-readout">R_eq: 8.00 Ω</span>
+            <button
+              id="btn-transient"
+              type="button"
+              class="px-2.5 py-1 rounded-md text-xs font-mono font-semibold bg-violet-500/20 hover:bg-violet-500/30 text-violet-200 border border-violet-500/40 transition"
+            >
+              <span id="t-transient-btn">⚡ Load Step (0.5A ↔ 2.0A)</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- 8. Non-Ideal Device Losses Collapsible / Compact Grid -->
+        <div class="pt-2 border-t border-slate-800/80 space-y-2.5">
+          <div class="flex items-center justify-between">
+            <span id="t-nonideal-hdr" class="text-xs font-semibold uppercase tracking-wider text-slate-300">
+              Non-Ideal Device Parameters
+            </span>
+            <span class="text-[10px] font-mono text-slate-500">LM2596 / SS34</span>
+          </div>
+
+          <!-- Diode Vf -->
+          <div class="space-y-1">
+            <div class="flex items-center justify-between gap-2">
+              <label for="num-vf" id="t-lbl-vf" class="text-[11px] text-slate-400">
+                Schottky Diode Drop (V<sub>f</sub>)
+              </label>
+              <div class="flex items-center gap-1">
+                <input
+                  id="num-vf"
+                  type="number"
+                  min="0"
+                  max="2"
+                  step="any"
+                  value="0.45"
+                  class="lab-num w-16 px-1.5 py-0.5 text-right font-mono text-xs rounded bg-slate-950 border border-slate-700 text-amber-300 focus:border-amber-400 focus:outline-none"
+                />
+                <span class="text-[11px] font-mono text-slate-400 w-6">V</span>
+              </div>
+            </div>
+            <input id="input-vf" type="range" min="0.15" max="1.0" step="0.01" value="0.45" class="lab-slider" />
+          </div>
+
+          <!-- Switch Vsat / Rsw -->
+          <div class="space-y-1">
+            <div class="flex items-center justify-between gap-2">
+              <label for="num-vsw" id="t-lbl-vsw" class="text-[11px] text-slate-400">
+                Switch Saturation Drop (V<sub>sw</sub>)
+              </label>
+              <div class="flex items-center gap-1">
+                <input
+                  id="num-vsw"
+                  type="number"
+                  min="0"
+                  max="3"
+                  step="any"
+                  value="1.15"
+                  class="lab-num w-16 px-1.5 py-0.5 text-right font-mono text-xs rounded bg-slate-950 border border-slate-700 text-sky-300 focus:border-sky-400 focus:outline-none"
+                />
+                <span class="text-[11px] font-mono text-slate-400 w-6">V</span>
+              </div>
+            </div>
+            <input id="input-vsw" type="range" min="0.05" max="2.0" step="0.05" value="1.15" class="lab-slider" />
+          </div>
+
+          <!-- Inductor DCR -->
+          <div class="space-y-1">
+            <div class="flex items-center justify-between gap-2">
+              <label for="num-dcr" id="t-lbl-dcr" class="text-[11px] text-slate-400">
+                Inductor DCR (R<sub>DCR</sub>)
+              </label>
+              <div class="flex items-center gap-1">
+                <input
+                  id="num-dcr"
+                  type="number"
+                  min="0"
+                  max="1000"
+                  step="any"
+                  value="65"
+                  class="lab-num w-16 px-1.5 py-0.5 text-right font-mono text-xs rounded bg-slate-950 border border-slate-700 text-amber-300 focus:border-amber-400 focus:outline-none"
+                />
+                <span class="text-[11px] font-mono text-slate-400 w-6">mΩ</span>
+              </div>
+            </div>
+            <input id="input-dcr" type="range" min="5" max="300" step="5" value="65" class="lab-slider" />
+          </div>
+        </div>
+      </section>
+
+      <!-- Right Column: Animated Schematic + Scope + Ripple/Loss Breakdown (8 cols) -->
+      <div class="lg:col-span-8 space-y-5">
+        <!-- Interactive Schematic Card -->
+        <section class="rounded-xl bg-slate-900/90 border border-slate-800 p-4 sm:p-5">
+          <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+            <div>
+              <h2 id="t-schem-title" class="text-sm font-semibold uppercase tracking-wider text-slate-200">
+                LM2596 Buck Topology &amp; Non-Ideal Current Paths
+              </h2>
+              <p id="t-schem-sub" class="text-xs text-slate-400">
+                Closed-loop FB divider adjusts duty cycle D to compensate for V<sub>sw</sub>, Schottky V<sub>f</sub>, and inductor DCR
+              </p>
+            </div>
+            <div class="flex items-center gap-2 text-xs font-mono">
+              <span id="phase-badge" class="px-2.5 py-1 rounded-md bg-sky-500/15 text-sky-300 border border-sky-500/30 font-semibold">
+                TON: Q1 ON • D1 OFF
+              </span>
+            </div>
+          </div>
+
+          <!-- Responsive SVG Schematic -->
+          <div class="rounded-lg bg-[#060a12] border border-slate-800/90 p-2 sm:p-3 overflow-x-auto">
+            <svg id="buck-svg" viewBox="0 0 820 315" class="w-full h-auto min-w-[560px] select-none" role="img" aria-label="Realistic Buck Converter Schematic">
+              <pattern id="labGrid" width="20" height="20" patternUnits="userSpaceOnUse">
+                <circle cx="1" cy="1" r="0.8" fill="#1e293b" />
+              </pattern>
+              <rect width="820" height="315" fill="url(#labGrid)" />
+
+              <!-- Input Source Block -->
+              <rect x="18" y="62" width="112" height="178" rx="10" fill="#0f172a" stroke="#334155" stroke-width="1.5" />
+              <text x="74" y="86" text-anchor="middle" fill="#94a3b8" font-size="10.5" font-family="JetBrains Mono, monospace">24V BATTERY</text>
+              <text id="svg-vin-text" x="74" y="110" text-anchor="middle" fill="#38bdf8" font-size="16" font-weight="700" font-family="JetBrains Mono, monospace">24.0 V</text>
+              <text x="74" y="128" text-anchor="middle" fill="#64748b" font-size="9.5" font-family="JetBrains Mono, monospace">Dean P1 (+)</text>
+
+              <!-- DC source symbol -->
+              <line x1="74" y1="142" x2="74" y2="158" stroke="#cbd5e1" stroke-width="2" />
+              <line x1="56" y1="158" x2="92" y2="158" stroke="#38bdf8" stroke-width="3" />
+              <line x1="64" y1="168" x2="84" y2="168" stroke="#94a3b8" stroke-width="1.8" />
+              <line x1="56" y1="178" x2="92" y2="178" stroke="#38bdf8" stroke-width="3" />
+              <line x1="64" y1="188" x2="84" y2="188" stroke="#94a3b8" stroke-width="1.8" />
+              <line x1="74" y1="188" x2="74" y2="210" stroke="#cbd5e1" stroke-width="2" />
+              <text x="74" y="227" text-anchor="middle" fill="#64748b" font-size="9.5" font-family="JetBrains Mono, monospace">Dean P2 (GND)</text>
+
+              <!-- GND rail -->
+              <line x1="74" y1="240" x2="755" y2="240" stroke="#334155" stroke-width="2.5" />
+              <text x="415" y="258" text-anchor="middle" fill="#475569" font-size="10" font-family="JetBrains Mono, monospace">GND REFERENCE PLANE</text>
+
+              <!-- Top rail: Vin to Switch Q1 -->
+              <line x1="130" y1="85" x2="210" y2="85" stroke="#334155" stroke-width="3" />
+
+              <!-- Input Capacitor Cin -->
+              <line x1="164" y1="85" x2="164" y2="142" stroke="#475569" stroke-width="2" />
+              <line x1="148" y1="142" x2="180" y2="142" stroke="#94a3b8" stroke-width="2.5" />
+              <line x1="148" y1="152" x2="180" y2="152" stroke="#94a3b8" stroke-width="2.5" />
+              <line x1="164" y1="152" x2="164" y2="240" stroke="#475569" stroke-width="2" />
+              <text x="142" y="148" text-anchor="end" fill="#94a3b8" font-size="10.5" font-family="JetBrains Mono, monospace">Cin</text>
+
+              <!-- Internal Switch Q1 -->
+              <circle cx="210" cy="85" r="4" fill="#38bdf8" />
+              <circle cx="280" cy="85" r="4" fill="#38bdf8" />
+              <line
+                id="svg-switch-arm"
+                x1="210"
+                y1="85"
+                x2="278"
+                y2="85"
+                stroke="#38bdf8"
+                stroke-width="3.5"
+                stroke-linecap="round"
+              />
+              <line x1="245" y1="42" x2="245" y2="80" stroke="#64748b" stroke-width="1.5" stroke-dasharray="3 3" />
+              <text x="245" y="25" text-anchor="middle" fill="#38bdf8" font-size="10.5" font-weight="600" font-family="JetBrains Mono, monospace">Q1 Switch</text>
+              <text id="svg-vsw-tag" x="245" y="38" text-anchor="middle" fill="#7dd3fc" font-size="9.5" font-family="JetBrains Mono, monospace">Vsw=1.15V</text>
+
+              <!-- Switch node (SW) -->
+              <line x1="280" y1="85" x2="360" y2="85" stroke="#334155" stroke-width="3" />
+              <circle cx="320" cy="85" r="4.5" fill="#f59e0b" />
+              <text x="320" y="68" text-anchor="middle" fill="#f59e0b" font-size="10.5" font-weight="600" font-family="JetBrains Mono, monospace">SW NODE</text>
+
+              <!-- Schottky Catch Diode D1 -->
+              <line x1="320" y1="240" x2="320" y2="180" stroke="#475569" stroke-width="2.5" />
+              <polygon id="svg-diode-poly" points="308,180 332,180 320,156" fill="#1e293b" stroke="#f59e0b" stroke-width="2.2" />
+              <line x1="307" y1="156" x2="333" y2="156" stroke="#f59e0b" stroke-width="3" />
+              <line x1="320" y1="156" x2="320" y2="85" stroke="#475569" stroke-width="2.5" />
+              <text x="342" y="168" text-anchor="start" fill="#f59e0b" font-size="10.5" font-weight="600" font-family="JetBrains Mono, monospace">D1 SS34</text>
+              <text id="svg-vf-tag" x="342" y="182" text-anchor="start" fill="#fbbf24" font-size="9.5" font-family="JetBrains Mono, monospace">Vf=0.45V</text>
+
+              <!-- Inductor L + DCR -->
+              <path
+                d="M 360 85 A 15.5 14 0 0 1 391 85 A 15.5 14 0 0 1 422 85 A 15.5 14 0 0 1 453 85 A 15.5 14 0 0 1 484 85"
+                fill="none"
+                stroke="#f59e0b"
+                stroke-width="3.2"
+              />
+              <text id="svg-l-label" x="422" y="54" text-anchor="middle" fill="#fbbf24" font-size="11.5" font-weight="600" font-family="JetBrains Mono, monospace">L = 68 µH</text>
+              <text id="svg-dcr-tag" x="422" y="68" text-anchor="middle" fill="#94a3b8" font-size="9.5" font-family="JetBrains Mono, monospace">DCR: 65mΩ</text>
+              <text id="svg-il-label" x="422" y="114" text-anchor="middle" fill="#fde68a" font-size="10.5" font-family="JetBrains Mono, monospace">iL: 1.50 A</text>
+
+              <!-- Output rail to Cout & Load -->
+              <line x1="484" y1="85" x2="700" y2="85" stroke="#334155" stroke-width="3" />
+              <circle cx="550" cy="85" r="4" fill="#10b981" />
+              <text id="svg-vout-label" x="550" y="62" text-anchor="middle" fill="#34d399" font-size="12.5" font-weight="700" font-family="JetBrains Mono, monospace">Vout = 12.0 V</text>
+
+              <!-- Output Capacitor Cout + Series ESR Resistor -->
+              <line x1="550" y1="85" x2="550" y2="108" stroke="#475569" stroke-width="2" />
+              <!-- ESR box -->
+              <rect x="541" y="108" width="18" height="30" rx="3" fill="#1e1b4b" stroke="#a78bfa" stroke-width="1.6" />
+              <text id="svg-esr-tag" x="566" y="126" text-anchor="start" fill="#c4b5fd" font-size="9.5" font-family="JetBrains Mono, monospace">ESR 95mΩ</text>
+              <line x1="550" y1="138" x2="550" y2="154" stroke="#475569" stroke-width="2" />
+              <line x1="534" y1="154" x2="566" y2="154" stroke="#a78bfa" stroke-width="2.5" />
+              <line x1="534" y1="164" x2="566" y2="164" stroke="#a78bfa" stroke-width="2.5" />
+              <line x1="550" y1="164" x2="550" y2="240" stroke="#475569" stroke-width="2" />
+              <text id="svg-c-label" x="566" y="163" text-anchor="start" fill="#ddd6fe" font-size="10" font-family="JetBrains Mono, monospace">Cout 470µF</text>
+
+              <!-- Closed-Loop Feedback Sense Line -->
+              <polyline
+                points="625,85 625,282 245,282 245,105"
+                fill="none"
+                stroke="#38bdf8"
+                stroke-width="1.2"
+                stroke-dasharray="4 4"
+                opacity="0.55"
+              />
+              <rect x="365" y="271" width="140" height="20" rx="5" fill="#0f172a" stroke="#334155" stroke-width="1" />
+              <text x="435" y="284" text-anchor="middle" fill="#7dd3fc" font-size="9.5" font-family="JetBrains Mono, monospace">FB LOOP (Vref=1.23V)</text>
+
+              <!-- Load Block -->
+              <rect x="665" y="122" width="72" height="78" rx="8" fill="#0f172a" stroke="#10b981" stroke-width="1.8" />
+              <line x1="701" y1="85" x2="701" y2="122" stroke="#10b981" stroke-width="2.2" />
+              <line x1="701" y1="200" x2="701" y2="240" stroke="#10b981" stroke-width="2.2" />
+              <text x="701" y="146" text-anchor="middle" fill="#a7f3d0" font-size="10.5" font-weight="600" font-family="JetBrains Mono, monospace">LOAD</text>
+              <text id="svg-iout-label" x="701" y="166" text-anchor="middle" fill="#34d399" font-size="12" font-weight="700" font-family="JetBrains Mono, monospace">1.50 A</text>
+              <text id="svg-rload-label" x="701" y="185" text-anchor="middle" fill="#6ee7b7" font-size="10" font-family="JetBrains Mono, monospace">8.0 Ω</text>
+
+              <!-- Animated Current Flow Paths -->
+              <path
+                id="flow-ton"
+                d="M 130 85 L 280 85 L 484 85 L 701 85"
+                fill="none"
+                stroke="#38bdf8"
+                stroke-width="3"
+                class="flow-active"
+                opacity="0.95"
+              />
+              <path
+                id="flow-toff"
+                d="M 320 240 L 320 85 L 701 85"
+                fill="none"
+                stroke="#f59e0b"
+                stroke-width="3"
+                class="flow-active"
+                opacity="0.2"
+              />
+              <path
+                id="flow-load"
+                d="M 701 85 L 701 240"
+                fill="none"
+                stroke="#10b981"
+                stroke-width="2.5"
+                class="flow-active"
+                opacity="0.85"
+              />
+            </svg>
+          </div>
+        </section>
+
+        <!-- Real-Time Multi-Trace Oscilloscope -->
+        <section class="rounded-xl bg-slate-900/90 border border-slate-800 p-4 sm:p-5">
+          <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+            <div>
+              <h2 id="t-scope-title" class="text-sm font-semibold uppercase tracking-wider text-slate-200">
+                Real-Time Multi-Trace Oscilloscope
+              </h2>
+              <p id="t-scope-sub" class="text-xs text-slate-400">
+                v<sub>SW</sub>(t), inductor current i<sub>L</sub>(t) vs I<sub>load</sub>, and realistic ESR sawtooth ripple Δv<sub>out</sub>(t)
+              </p>
+            </div>
+            <div class="flex flex-wrap items-center gap-3 text-[11px] font-mono">
+              <span class="flex items-center gap-1.5 text-sky-300">
+                <span class="w-2.5 h-2.5 rounded-sm bg-sky-400 inline-block"></span>
+                <span>v<sub>SW</sub>(t)</span>
+              </span>
+              <span class="flex items-center gap-1.5 text-amber-300">
+                <span class="w-2.5 h-2.5 rounded-sm bg-amber-400 inline-block"></span>
+                <span>i<sub>L</sub>(t)</span>
+              </span>
+              <span class="flex items-center gap-1.5 text-violet-300">
+                <span class="w-2.5 h-2.5 rounded-sm bg-violet-400 inline-block"></span>
+                <span id="t-scope-leg-vout">Δv<sub>out</sub>(t) [ESR+C]</span>
+              </span>
+            </div>
+          </div>
+
+          <canvas id="scope-canvas" class="scope-canvas border border-slate-800/90"></canvas>
+        </section>
+
+        <!-- Transparent Ripple & Efficiency Loss Breakdown Panel -->
+        <section class="rounded-xl bg-slate-900/90 border border-slate-800 p-4 sm:p-5 space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-2.5">
+            <div>
+              <h2 id="t-loss-title" class="text-sm font-semibold uppercase tracking-wider text-slate-200">
+                Transparent Ripple &amp; Power Loss Breakdown
+              </h2>
+              <p id="t-loss-sub" class="text-xs text-slate-400">
+                Exact formulas showing why capacitor ESR dominates output ripple and where watts are dissipated
+              </p>
+            </div>
+            <div class="text-xs font-mono text-slate-300">
+              <span>P<sub>in</sub>: <strong id="loss-pin" class="text-sky-300">20.84 W</strong></span>
+              <span class="mx-1.5 text-slate-600">|</span>
+              <span>P<sub>out</sub>: <strong id="loss-pout" class="text-emerald-300">18.00 W</strong></span>
+              <span class="mx-1.5 text-slate-600">|</span>
+              <span>P<sub>loss</sub>: <strong id="loss-ptotal" class="text-rose-300">2.84 W</strong></span>
+            </div>
+          </div>
+
+          <!-- Ripple Component Comparison Box (ESR vs Capacitive) -->
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div class="rounded-lg bg-slate-950/90 border border-slate-800 p-3">
+              <div class="text-[11px] font-mono text-violet-300 font-semibold" id="t-rip-esr-hdr">1. ESR Ripple (ΔV_esr)</div>
+              <div id="val-rip-esr" class="text-lg font-mono font-bold text-white mt-0.5">55.9 mV</div>
+              <div class="text-[10px] font-mono text-slate-400 mt-0.5">Δi<sub>L</sub> × R<sub>ESR</sub></div>
+            </div>
+            <div class="rounded-lg bg-slate-950/90 border border-slate-800 p-3">
+              <div class="text-[11px] font-mono text-sky-300 font-semibold" id="t-rip-cap-hdr">2. Capacitive Ripple (ΔV_c)</div>
+              <div id="val-rip-cap" class="text-lg font-mono font-bold text-white mt-0.5">1.0 mV</div>
+              <div class="text-[10px] font-mono text-slate-400 mt-0.5">Δi<sub>L</sub> / (8 · f<sub>sw</sub> · C<sub>out</sub>)</div>
+            </div>
+            <div class="rounded-lg bg-slate-950/90 border border-violet-500/30 p-3">
+              <div class="text-[11px] font-mono text-amber-300 font-semibold" id="t-rip-tot-hdr">Total Peak-to-Peak (ΔV_out)</div>
+              <div id="val-rip-tot" class="text-lg font-mono font-bold text-violet-300 mt-0.5">57.0 mV</div>
+              <div id="val-rip-share" class="text-[10px] font-mono text-slate-400 mt-0.5">ESR accounts for 98.2% of ripple</div>
+            </div>
+          </div>
+
+          <!-- Stacked Loss Visual Bar -->
+          <div class="space-y-1.5">
+            <div class="flex justify-between text-[11px] font-mono text-slate-400">
+              <span id="t-bar-lbl">Power Distribution (Pout vs Individual Losses)</span>
+              <span id="t-bar-eff">η = Pout / (Pout + Ploss) = 86.4%</span>
+            </div>
+            <div class="w-full h-3 rounded-full bg-slate-950 overflow-hidden flex border border-slate-800">
+              <div id="bar-pout" class="bg-emerald-500 h-full transition-all" style="width: 86.4%" title="Useful Output Power"></div>
+              <div id="bar-sw" class="bg-sky-400 h-full transition-all" style="width: 5.5%" title="Switch Loss"></div>
+              <div id="bar-diode" class="bg-amber-400 h-full transition-all" style="width: 1.5%" title="Diode Loss"></div>
+              <div id="bar-dcr" class="bg-rose-400 h-full transition-all" style="width: 0.7%" title="Inductor DCR Loss"></div>
+              <div id="bar-esr" class="bg-violet-400 h-full transition-all" style="width: 0.2%" title="Capacitor ESR + Quiescent Loss"></div>
+            </div>
+          </div>
+
+          <!-- Itemized Loss Breakdown Table -->
+          <div class="overflow-x-auto">
+            <table class="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr class="border-b border-slate-800 text-[11px] font-mono text-slate-400">
+                  <th class="py-2 pr-3" id="t-th-src">Loss Mechanism</th>
+                  <th class="py-2 px-3" id="t-th-eq">Transparent Formula</th>
+                  <th class="py-2 px-3 text-right" id="t-th-w">Power Lost</th>
+                  <th class="py-2 pl-3 text-right" id="t-th-pct">% of Loss</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-slate-800/70 font-mono text-[11px]">
+                <tr>
+                  <td class="py-2 pr-3 font-sans font-medium text-sky-300" id="t-l-sw">Switch Conduction &amp; Switching</td>
+                  <td class="py-2 px-3 text-slate-400">V<sub>sw</sub>·I<sub>load</sub>·D + ½·V<sub>in</sub>·I<sub>load</sub>·(t<sub>r</sub>+t<sub>f</sub>)·f<sub>sw</sub></td>
+                  <td id="loss-sw-w" class="py-2 px-3 text-right text-white">1.20 W</td>
+                  <td id="loss-sw-pct" class="py-2 pl-3 text-right text-slate-400">42.3%</td>
+                </tr>
+                <tr>
+                  <td class="py-2 pr-3 font-sans font-medium text-amber-300" id="t-l-diode">Schottky Catch Diode Conduction</td>
+                  <td class="py-2 px-3 text-slate-400">V<sub>f</sub> · I<sub>load</sub> · (1 − D)</td>
+                  <td id="loss-diode-w" class="py-2 px-3 text-right text-white">0.31 W</td>
+                  <td id="loss-diode-pct" class="py-2 pl-3 text-right text-slate-400">10.9%</td>
+                </tr>
+                <tr>
+                  <td class="py-2 pr-3 font-sans font-medium text-rose-300" id="t-l-dcr">Inductor Copper Winding (DCR)</td>
+                  <td class="py-2 px-3 text-slate-400">(I<sub>load</sub>² + Δi<sub>L</sub>²/12) · R<sub>DCR</sub></td>
+                  <td id="loss-dcr-w" class="py-2 px-3 text-right text-white">0.15 W</td>
+                  <td id="loss-dcr-pct" class="py-2 pl-3 text-right text-slate-400">5.3%</td>
+                </tr>
+                <tr>
+                  <td class="py-2 pr-3 font-sans font-medium text-violet-300" id="t-l-esr">Output Capacitor ESR Ripple Loss</td>
+                  <td class="py-2 px-3 text-slate-400">(Δi<sub>L</sub>² / 12) · R<sub>ESR</sub></td>
+                  <td id="loss-esr-w" class="py-2 px-3 text-right text-white">0.003 W</td>
+                  <td id="loss-esr-pct" class="py-2 pl-3 text-right text-slate-400">0.1%</td>
+                </tr>
+                <tr>
+                  <td class="py-2 pr-3 font-sans font-medium text-slate-300" id="t-l-iq">Controller Quiescent &amp; Gate Drive</td>
+                  <td class="py-2 px-3 text-slate-400">V<sub>in</sub> · I<sub>q</sub> (≈ 6 mA)</td>
+                  <td id="loss-iq-w" class="py-2 px-3 text-right text-white">0.14 W</td>
+                  <td id="loss-iq-pct" class="py-2 pl-3 text-right text-slate-400">4.9%</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+    </div>
+
+    <!-- Bottom Quick Reference Card: UTM RBC Connector Pinouts & Reverse Polarity Protection -->
+    <section aria-label="UTM RBC Pinouts and Protection Reference" class="rounded-xl bg-slate-900/90 border border-slate-800 p-4 sm:p-5">
+      <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+        <div>
+          <h2 id="t-ref-title" class="text-sm font-semibold uppercase tracking-wider text-slate-200">
+            UTM RBC Connector Pinouts &amp; Reverse Polarity Protection
+          </h2>
+          <p id="t-ref-sub" class="text-xs text-slate-400">
+            Mandatory hardware wiring rules for UTM ROBOCON 24V → (5V–12V) step-down power boards
+          </p>
+        </div>
+        <span class="text-[11px] font-mono px-2.5 py-1 rounded bg-rose-500/10 text-rose-300 border border-rose-500/25">
+          VERIFY PINOUT BEFORE POWER-UP
+        </span>
+      </div>
+
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <!-- Dean Connector Card -->
+        <div class="rounded-lg bg-slate-950/85 border border-slate-800 p-4 space-y-2.5">
+          <div class="flex items-center justify-between">
+            <h3 id="t-dean-title" class="text-sm font-semibold text-white">Dean Connector (Power In)</h3>
+            <span class="text-[10px] font-mono px-2 py-0.5 rounded bg-sky-500/15 text-sky-300 border border-sky-500/30">24V INPUT</span>
+          </div>
+          <p id="t-dean-desc" class="text-xs text-slate-400">
+            Standard battery / main power input connector on the buck converter board:
+          </p>
+          <div class="rounded-md bg-slate-900 border border-slate-800 divide-y divide-slate-800 font-mono text-xs">
+            <div class="flex items-center justify-between px-3 py-2">
+              <span class="text-slate-300" id="t-dean-p1">Label / Pin 1</span>
+              <span class="px-2 py-0.5 rounded bg-rose-500/15 text-rose-300 font-semibold">POWER (+24V)</span>
+            </div>
+            <div class="flex items-center justify-between px-3 py-2">
+              <span class="text-slate-300" id="t-dean-p2">Label / Pin 2</span>
+              <span class="px-2 py-0.5 rounded bg-slate-700/60 text-slate-200 font-semibold">GND</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- KF2510 & XH 2.54 Output Card -->
+        <div class="rounded-lg bg-slate-950/85 border border-slate-800 p-4 space-y-2.5">
+          <div class="flex items-center justify-between">
+            <h3 id="t-out-title" class="text-sm font-semibold text-white">KF2510 (2-Pin) &amp; XH 2.54 Out</h3>
+            <span class="text-[10px] font-mono px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">5V–12V OUT</span>
+          </div>
+          <p id="t-out-desc" class="text-xs text-slate-400">
+            XH 2.54 headers serve as output pins; where 2-pin KF2510 is used per UTM RBC standard:
+          </p>
+          <div class="rounded-md bg-slate-900 border border-slate-800 divide-y divide-slate-800 font-mono text-xs">
+            <div class="flex items-center justify-between px-3 py-2">
+              <span class="text-slate-300" id="t-kf-p1">KF2510 Label / Pin 1</span>
+              <span class="px-2 py-0.5 rounded bg-slate-700/60 text-slate-200 font-semibold">GND</span>
+            </div>
+            <div class="flex items-center justify-between px-3 py-2">
+              <span class="text-slate-300" id="t-kf-p2">KF2510 Label / Pin 2</span>
+              <span class="px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300 font-semibold">POWER (+Vout)</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Reverse Polarity Protection Card -->
+        <div class="rounded-lg bg-slate-950/85 border border-slate-800 p-4 space-y-2.5">
+          <div class="flex items-center justify-between">
+            <h3 id="t-rpp-title" class="text-sm font-semibold text-white">Reverse Polarity Protection</h3>
+            <span class="text-[10px] font-mono px-2 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30">SAFETY</span>
+          </div>
+          <p id="t-rpp-p1" class="text-xs text-slate-300 leading-relaxed">
+            <strong class="text-sky-300">P-Channel MOSFET (Recommended):</strong> Low R<sub>DS(on)</sub> avoids a ~0.4V–0.7V diode drop and reduces heat at higher robot currents.
+          </p>
+          <p id="t-rpp-p2" class="text-xs text-slate-400 leading-relaxed">
+            <strong class="text-amber-300">Schottky Diode Alternative:</strong> Simple series diode (e.g., SS54) blocks reverse current, but check power dissipation (I<sub>in</sub> × V<sub>f</sub>) and ≥35V–40V rating for 24V packs.
+          </p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    (function () {
+      'use strict';
+
+      // Bilingual dictionary (English / 中文)
+      const I18N = {
+        en: {
+          title: 'Buck Converter Simulator v2 — Realistic Power Lab',
+          subtitle: 'Capacitor ESR ripple, Schottky Vf & DCR losses, closed-loop load transient & LTspice benchmark parity',
+          modeReal: 'Realistic (ESR + Losses)',
+          modeIdeal: 'Idealized',
+          benchLabel: '⚡ LTspice Benchmark',
+          pause: 'Pause',
+          resume: 'Resume',
+          reset: 'Reset',
+          mDuty: 'Duty Cycle (D)',
+          mMode: 'Conduction Mode',
+          ccmSub: 'Continuous current',
+          dcmSub: 'Discontinuous current',
+          mRippleI: 'Inductor Ripple (ΔiL)',
+          mAvgI: 'Load Current (Iload)',
+          mRippleV: 'Total Ripple (ΔVout)',
+          mEff: 'Buck Efficiency (η)',
+          paramsTitle: 'Circuit & Component Parameters',
+          directHint: 'TYPE OR SLIDE',
+          lblVin: 'Input Voltage (Vin)',
+          lblVout: 'Target Output Voltage (Vout)',
+          presetsLbl: 'Presets:',
+          lblFsw: 'Switching Frequency (fsw)',
+          lblL: 'Inductance (L)',
+          lblC: 'Output Capacitance (Cout)',
+          lblEsr: 'Capacitor ESR (RESR)',
+          lblIload: 'Load Current (Iload)',
+          transientBtn: '⚡ Load Step (0.5A ↔ 2.0A)',
+          nonidealHdr: 'Non-Ideal Device Parameters',
+          lblVf: 'Schottky Diode Drop (Vf)',
+          lblVsw: 'Switch Saturation Drop (Vsw)',
+          lblDcr: 'Inductor DCR (RDCR)',
+          schemTitle: 'LM2596 Buck Topology & Non-Ideal Current Paths',
+          schemSub: 'Closed-loop FB divider adjusts duty cycle D to compensate for Vsw, Schottky Vf, and inductor DCR',
+          scopeTitle: 'Real-Time Multi-Trace Oscilloscope',
+          scopeSub: 'vSW(t), inductor current iL(t) vs Iload, and realistic ESR sawtooth ripple Δvout(t)',
+          scopeLegVout: 'Δvout(t) [ESR+C]',
+          lossTitle: 'Transparent Ripple & Power Loss Breakdown',
+          lossSub: 'Exact formulas showing why capacitor ESR dominates output ripple and where watts are dissipated',
+          ripEsrHdr: '1. ESR Ripple (ΔV_esr)',
+          ripCapHdr: '2. Capacitive Ripple (ΔV_c)',
+          ripTotHdr: 'Total Peak-to-Peak (ΔV_out)',
+          barLbl: 'Power Distribution (Pout vs Individual Losses)',
+          thSrc: 'Loss Mechanism',
+          thEq: 'Transparent Formula',
+          thW: 'Power Lost',
+          thPct: '% of Loss',
+          lSw: 'Switch Conduction & Switching',
+          lDiode: 'Schottky Catch Diode Conduction',
+          lDcr: 'Inductor Copper Winding (DCR)',
+          lEsr: 'Output Capacitor ESR Ripple Loss',
+          lIq: 'Controller Quiescent & Gate Drive',
+          refTitle: 'UTM RBC Connector Pinouts & Reverse Polarity Protection',
+          refSub: 'Mandatory hardware wiring rules for UTM ROBOCON 24V → (5V–12V) step-down power boards',
+          deanTitle: 'Dean Connector (Power In)',
+          deanDesc: 'Standard battery / main power input connector on the buck converter board:',
+          deanP1: 'Label / Pin 1',
+          deanP2: 'Label / Pin 2',
+          outTitle: 'KF2510 (2-Pin) & XH 2.54 Out',
+          outDesc: 'XH 2.54 headers serve as output pins; where 2-pin KF2510 is used per UTM RBC standard:',
+          kfP1: 'KF2510 Label / Pin 1',
+          kfP2: 'KF2510 Label / Pin 2',
+          rppTitle: 'Reverse Polarity Protection',
+          rppP1: '<strong class="text-sky-300">P-Channel MOSFET (Recommended):</strong> Low RDS(on) avoids a ~0.4V–0.7V diode drop and reduces heat at higher robot currents.',
+          rppP2: '<strong class="text-amber-300">Schottky Diode Alternative:</strong> Simple series diode (e.g., SS54) blocks reverse current, but check power dissipation (Iin × Vf) and ≥35V–40V rating for 24V packs.'
+        },
+        zh: {
+          title: 'Buck 降压转换器仿真器 v2 — 真实工程与 LTspice 对标实验室',
+          subtitle: '包含电容 ESR 纹波、肖特基 Vf 与电感 DCR 损耗、闭环负载阶跃瞬态及 LTspice 基准参数',
+          modeReal: '真实模型 (ESR + 损耗)',
+          modeIdeal: '理想模型',
+          benchLabel: '⚡ LTspice 基准预设',
+          pause: '暂停',
+          resume: '继续',
+          reset: '重置',
+          mDuty: '实际占空比 (D)',
+          mMode: '导通模式',
+          ccmSub: '电感电流连续 (CCM)',
+          dcmSub: '电感电流断续 (DCM)',
+          mRippleI: '电感纹波电流 (ΔiL)',
+          mAvgI: '负载电流 (Iload)',
+          mRippleV: '总输出纹波 (ΔVout)',
+          mEff: 'Buck 真实效率 (η)',
+          paramsTitle: '电路与元器件参数',
+          directHint: '可直接输入或拖动',
+          lblVin: '输入电压 (Vin)',
+          lblVout: '目标输出电压 (Vout)',
+          presetsLbl: '快捷档位：',
+          lblFsw: '开关频率 (fsw)',
+          lblL: '电感量 (L)',
+          lblC: '输出电容 (Cout)',
+          lblEsr: '电容等效串联电阻 (RESR)',
+          lblIload: '负载电流 (Iload)',
+          transientBtn: '⚡ 负载阶跃测试 (0.5A ↔ 2.0A)',
+          nonidealHdr: '非理想器件损耗参数',
+          lblVf: '肖特基二极管压降 (Vf)',
+          lblVsw: '内部开关管压降 (Vsw)',
+          lblDcr: '电感直流内阻 (RDCR)',
+          schemTitle: 'LM2596 降压拓扑与非理想电流路径',
+          schemSub: '闭环 FB 分压反馈自动补偿 Vsw、肖特基 Vf 与电感 DCR 压降以维持目标输出电压',
+          scopeTitle: '实时多通道示波器波形',
+          scopeSub: '显示 vSW(t)、电感电流 iL(t) 与负载平均线，以及真实的 ESR 锯齿波输出纹波 Δvout(t)',
+          scopeLegVout: 'Δvout(t) [ESR+C 合成纹波]',
+          lossTitle: '纹波分量与功率损耗透明拆解',
+          lossSub: '清晰展示电容 ESR 为何主导实际输出纹波，以及每一瓦功率损耗的来源公式',
+          ripEsrHdr: '1. ESR 纹波分量 (ΔV_esr)',
+          ripCapHdr: '2. 容性纹波分量 (ΔV_c)',
+          ripTotHdr: '总峰峰值纹波 (ΔV_out)',
+          barLbl: '输入功率分配（有效输出功率 vs 各项损耗）',
+          thSrc: '损耗来源',
+          thEq: '透明计算公式',
+          thW: '损耗功率',
+          thPct: '占总损耗比',
+          lSw: '开关管导通与切换损耗',
+          lDiode: '肖特基续流二极管导通损耗',
+          lDcr: '电感铜线直流内阻 (DCR) 损耗',
+          lEsr: '输出电容 ESR 纹波损耗',
+          lIq: '控制芯片静态电流与驱动损耗',
+          refTitle: 'UTM RBC 接口定义与防反接保护',
+          refSub: 'UTM ROBOCON 24V → (5V–12V) 降压电源板强制硬件接线规范',
+          deanTitle: 'Dean 接口（电源输入）',
+          deanDesc: '降压板电池/主电源输入接口引脚定义：',
+          deanP1: '标签 / 引脚 1',
+          deanP2: '标签 / 引脚 2',
+          outTitle: 'KF2510（2-Pin）与 XH 2.54 输出',
+          outDesc: 'XH 2.54 作为输出排针；若按 UTM RBC 标准使用 2 针 KF2510 接口：',
+          kfP1: 'KF2510 标签 / 引脚 1',
+          kfP2: 'KF2510 标签 / 引脚 2',
+          rppTitle: '防反接保护方案',
+          rppP1: '<strong class="text-sky-300">P 沟道 MOSFET（推荐）：</strong>导通内阻 RDS(on) 小，可避免约 0.4V–0.7V 二极管压降，大电流下发热更低。',
+          rppP2: '<strong class="text-amber-300">肖特基二极管方案：</strong>串联二极管（如 SS54）结构简单，但需核算功耗（Iin × Vf）并确保 24V 场景耐压 ≥35V–40V。'
+        }
+      };
+
+      // Default / LTspice Benchmark state:
+      // Vin = 24V, Vout = 12V, fsw = 150kHz, L = 68uH, C = 470uF, ESR = 95mOhm, Iload = 1.5A
+      // Yields ΔIL ≈ 0.59 A, Icrit ≈ 0.295 A, ΔVout ≈ 58 mV!
+      const BENCHMARK_STATE = {
+        vin: 24,
+        vout: 12,
+        fswKHz: 150,
+        lMicroH: 68,
+        cMicroF: 470,
+        esrMilliOhm: 95,
+        iload: 1.5,
+        vf: 0.45,
+        vsw: 1.15,
+        dcrMilliOhm: 65,
+        realistic: true
+      };
+
+      const state = {
+        ...BENCHMARK_STATE,
+        lang: 'en',
+        paused: false,
+        // Load transient animation state
+        transientActive: false,
+        transientTimer: 0,
+        transientFromI: 0.5,
+        transientToI: 2.0,
+        transientSign: 0 // +1 for step up (dip), -1 for step down (overshoot)
+      };
+
+      // DOM References
+      const el = {
+        vinSlider: document.getElementById('input-vin'),
+        vinNum: document.getElementById('num-vin'),
+        voutSlider: document.getElementById('input-vout'),
+        voutNum: document.getElementById('num-vout'),
+        fswSlider: document.getElementById('input-fsw'),
+        fswNum: document.getElementById('num-fsw'),
+        lSlider: document.getElementById('input-l'),
+        lNum: document.getElementById('num-l'),
+        cSlider: document.getElementById('input-c'),
+        cNum: document.getElementById('num-c'),
+        esrSlider: document.getElementById('input-esr'),
+        esrNum: document.getElementById('num-esr'),
+        iloadSlider: document.getElementById('input-iload'),
+        iloadNum: document.getElementById('num-iload'),
+        vfSlider: document.getElementById('input-vf'),
+        vfNum: document.getElementById('num-vf'),
+        vswSlider: document.getElementById('input-vsw'),
+        vswNum: document.getElementById('num-vsw'),
+        dcrSlider: document.getElementById('input-dcr'),
+        dcrNum: document.getElementById('num-dcr'),
+
+        modeRealistic: document.getElementById('mode-realistic'),
+        modeIdeal: document.getElementById('mode-ideal'),
+        btnBenchmark: document.getElementById('btn-benchmark'),
+        btnTransient: document.getElementById('btn-transient'),
+        btnPause: document.getElementById('btn-pause'),
+        btnReset: document.getElementById('btn-reset'),
+        pauseIcon: document.getElementById('pause-icon'),
+        btnEn: document.getElementById('lang-en'),
+        btnZh: document.getElementById('lang-zh'),
+
+        metricDuty: document.getElementById('metric-duty'),
+        metricDutyTag: document.getElementById('metric-duty-tag'),
+        metricDutySub: document.getElementById('metric-duty-sub'),
+        metricModeBadge: document.getElementById('metric-mode-badge'),
+        metricIcritMini: document.getElementById('metric-icrit-mini'),
+        metricModeSub: document.getElementById('metric-mode-sub'),
+        metricDil: document.getElementById('metric-dil'),
+        metricIpeak: document.getElementById('metric-ipeak'),
+        metricIout: document.getElementById('metric-iout'),
+        metricPout: document.getElementById('metric-pout'),
+        metricDvout: document.getElementById('metric-dvout'),
+        metricDvoutSub: document.getElementById('metric-dvout-sub'),
+        metricEff: document.getElementById('metric-eff'),
+        metricLdoEff: document.getElementById('metric-ldo-eff'),
+        rloadReadout: document.getElementById('t-rload-readout'),
+
+        valRipEsr: document.getElementById('val-rip-esr'),
+        valRipCap: document.getElementById('val-rip-cap'),
+        valRipTot: document.getElementById('val-rip-tot'),
+        valRipShare: document.getElementById('val-rip-share'),
+
+        lossPin: document.getElementById('loss-pin'),
+        lossPout: document.getElementById('loss-pout'),
+        lossPtotal: document.getElementById('loss-ptotal'),
+        tBarEff: document.getElementById('t-bar-eff'),
+        barPout: document.getElementById('bar-pout'),
+        barSw: document.getElementById('bar-sw'),
+        barDiode: document.getElementById('bar-diode'),
+        barDcr: document.getElementById('bar-dcr'),
+        barEsr: document.getElementById('bar-esr'),
+
+        lossSwW: document.getElementById('loss-sw-w'),
+        lossSwPct: document.getElementById('loss-sw-pct'),
+        lossDiodeW: document.getElementById('loss-diode-w'),
+        lossDiodePct: document.getElementById('loss-diode-pct'),
+        lossDcrW: document.getElementById('loss-dcr-w'),
+        lossDcrPct: document.getElementById('loss-dcr-pct'),
+        lossEsrW: document.getElementById('loss-esr-w'),
+        lossEsrPct: document.getElementById('loss-esr-pct'),
+        lossIqW: document.getElementById('loss-iq-w'),
+        lossIqPct: document.getElementById('loss-iq-pct'),
+
+        phaseBadge: document.getElementById('phase-badge'),
+        svgVinText: document.getElementById('svg-vin-text'),
+        svgSwitchArm: document.getElementById('svg-switch-arm'),
+        svgVswTag: document.getElementById('svg-vsw-tag'),
+        svgDiodePoly: document.getElementById('svg-diode-poly'),
+        svgVfTag: document.getElementById('svg-vf-tag'),
+        svgLLabel: document.getElementById('svg-l-label'),
+        svgDcrTag: document.getElementById('svg-dcr-tag'),
+        svgIlLabel: document.getElementById('svg-il-label'),
+        svgVoutLabel: document.getElementById('svg-vout-label'),
+        svgEsrTag: document.getElementById('svg-esr-tag'),
+        svgCLabel: document.getElementById('svg-c-label'),
+        svgRloadLabel: document.getElementById('svg-rload-label'),
+        svgIoutLabel: document.getElementById('svg-iout-label'),
+        flowTon: document.getElementById('flow-ton'),
+        flowToff: document.getElementById('flow-toff'),
+        flowLoad: document.getElementById('flow-load'),
+
+        scopeCanvas: document.getElementById('scope-canvas'),
+        presetButtons: Array.from(document.querySelectorAll('.preset-vout-btn'))
+      };
+
+      function clamp(val, min, max) {
+        return Math.min(max, Math.max(min, val));
+      }
+
+      /**
+       * Computes realistic or idealized buck converter physics, ripple components,
+       * CCM/DCM transition, and itemized power losses.
+       */
+      function computePhysics() {
+        const vin = Math.max(6, state.vin);
+        const vout = clamp(state.vout, 1.23, vin - 0.1);
+        const fsw = Math.max(10, state.fswKHz) * 1e3;
+        const L = Math.max(1, state.lMicroH) * 1e-6;
+        const C = Math.max(1, state.cMicroF) * 1e-6;
+        const esr = state.realistic ? Math.max(0, state.esrMilliOhm) * 1e-3 : 0;
+        const vf = state.realistic ? Math.max(0, state.vf) : 0;
+        const vsw = state.realistic ? Math.max(0, state.vsw) : 0;
+        const dcr = state.realistic ? Math.max(0, state.dcrMilliOhm) * 1e-3 : 0;
+        const iload = Math.max(0.01, state.iload);
+
+        const ts = 1 / fsw;
+        const rLoadEq = vout / iload;
+
+        // Ideal duty cycle: D_ideal = Vout / Vin
+        const dIdeal = clamp(vout / vin, 0.02, 0.98);
+
+        // Real CCM duty cycle accounting for Vsw, Vf, and DCR drop:
+        // Vout + Iload*DCR = D*(Vin - Vsw) - (1 - D)*Vf  =>  D = (Vout + Vf + Iload*DCR) / (Vin - Vsw + Vf)
+        const denom = Math.max(0.5, vin - vsw + vf);
+        const dRealCcm = clamp((vout + vf + iload * dcr) / denom, 0.02, 0.98);
+
+        // Inductor ripple current during TON: ΔIL = (Vin - Vsw - Vout - Iload*DCR) * D / (fsw * L)
+        const vOnAcrossL = Math.max(0.05, vin - vsw - vout - iload * dcr);
+        const dIlCcm = (vOnAcrossL * dRealCcm) / (fsw * L);
+        const iCrit = dIlCcm / 2;
+
+        const isCcm = iload >= iCrit;
+
+        let duty, dIl, iPeak, iValley, ilAvg, d2Ratio;
+
+        if (isCcm) {
+          duty = dRealCcm;
+          dIl = dIlCcm;
+          ilAvg = iload;
+          iPeak = ilAvg + dIl / 2;
+          iValley = Math.max(0, ilAvg - dIl / 2);
+          d2Ratio = 1 - duty;
+        } else {
+          // Discontinuous Conduction Mode (DCM):
+          // Average inductor current = 0.5 * iPeak * (D1 + D2) = Iload
+          // Voltage balance: D1 * (Vin - Vsw - Vout) = D2 * (Vout + Vf)
+          const slopeUp = Math.max(0.1, vin - vsw - vout) / L;
+          const slopeDown = Math.max(0.1, vout + vf) / L;
+          // Since iPeak = slopeUp * D1 * Ts and D2 = D1 * (slopeUp / slopeDown):
+          // Iload = 0.5 * (slopeUp * D1 * Ts) * D1 * (1 + slopeUp / slopeDown)
+          const factor = 0.5 * slopeUp * ts * (1 + slopeUp / slopeDown);
+          const d1 = clamp(Math.sqrt(iload / Math.max(1e-9, factor)), 0.01, 0.92);
+          d2Ratio = clamp(d1 * (slopeUp / slopeDown), 0.01, 1 - d1);
+          duty = d1;
+          dIl = slopeUp * d1 * ts;
+          iPeak = dIl;
+          iValley = 0;
+          ilAvg = iload;
+        }
+
+        // Output voltage ripple components:
+        // 1. Capacitive charge ripple: ΔVc = ΔIL / (8 * fsw * C)
+        const dvCapVolts = dIl / (8 * fsw * C);
+        // 2. Capacitor ESR ripple: ΔVesr = ΔIL * ESR
+        const dvEsrVolts = dIl * esr;
+        // Combined peak-to-peak output ripple (in CCM/DCM triangle current waveform, ESR and capacitive
+        // add nearly linearly when ESR dominates, or quadrature/exact phase sum; for practical engineering
+        // ΔVout ≈ ΔVesr + ΔVc when ESR dominates, or sqrt(ΔVesr^2 + ΔVc^2) — using exact waveform peak-to-peak!)
+        // Exact analytical peak-to-peak of triangle current into (R_ESR + 1/sC):
+        // When τ_c = R_ESR * C >= T_on/2 (which holds for electrolytic caps like 470uF * 95mΩ = 44.6µs >> 3.3µs),
+        // the peak-to-peak ripple equals ΔIL * R_ESR + ΔIL / (8 * fsw * C) or very close to ΔVesr!
+        const tauEsr = esr * C;
+        let dvTotalVolts;
+        if (!state.realistic || esr <= 0) {
+          dvTotalVolts = dvCapVolts;
+        } else if (tauEsr >= duty * ts * 0.5) {
+          // ESR dominates slope; capacitive sag adds near edges -> ~ ΔVesr + 0.5*ΔVc to ΔVesr + ΔVc
+          dvTotalVolts = Math.hypot(dvEsrVolts, dvCapVolts) + 0.35 * Math.min(dvEsrVolts, dvCapVolts);
+        } else {
+          dvTotalVolts = Math.hypot(dvEsrVolts, dvCapVolts);
+        }
+
+        // Itemized Power Loss Breakdown (Watts)
+        const pout = vout * iload;
+        let pSw = 0;
+        let pDiode = 0;
+        let pDcr = 0;
+        let pEsr = 0;
+        let pIq = 0;
+
+        if (state.realistic) {
+          // 1. Switch conduction (Vsw * Iload * D) + switching overlap loss (0.5 * Vin * Iload * t_sw * fsw, t_sw ≈ 45ns for LM2596 BJT)
+          const tSwitch = 45e-9;
+          const pSwCond = vsw * iload * duty;
+          const pSwDynamic = 0.5 * vin * iload * tSwitch * fsw;
+          pSw = pSwCond + pSwDynamic;
+
+          // 2. Catch Diode conduction loss: Vf * Iload * D_diode
+          const dDiode = isCcm ? (1 - duty) : d2Ratio;
+          pDiode = vf * iload * dDiode;
+
+          // 3. Inductor DCR loss: I_L_rms^2 * DCR = (Iload^2 + ΔIL^2 / 12) * DCR
+          const iLrmsSq = iload * iload + (dIl * dIl) / 12;
+          pDcr = iLrmsSq * dcr;
+
+          // 4. Output Capacitor ESR RMS ripple loss: I_C_rms^2 * ESR = (ΔIL^2 / 12) * ESR
+          const iCrmsSq = (dIl * dIl) / 12;
+          pEsr = iCrmsSq * esr;
+
+          // 5. Controller Quiescent + Gate/Base drive loss: Vin * Iq (LM2596 Iq ≈ 5–6 mA)
+          const iq = 0.006;
+          pIq = vin * iq;
+        }
+
+        const pLossTotal = pSw + pDiode + pDcr + pEsr + pIq;
+        const pin = pout + pLossTotal;
+        const buckEffPct = pin > 0 ? (pout / pin) * 100 : 100;
+
+        // Idealized Linear Regulator (LDO) comparison
+        const ldoEffPct = clamp((vout / vin) * 100, 1, 99.9);
+        const ldoHeatWatts = Math.max(0, (vin - vout) * iload);
+
+        return {
+          vin,
+          vout,
+          fsw,
+          L,
+          C,
+          esr,
+          vf,
+          vsw,
+          dcr,
+          iload,
+          rLoadEq,
+          ts,
+          tonUs: duty * ts * 1e6,
+          duty,
+          dIdeal,
+          dIl,
+          iCrit,
+          isCcm,
+          iPeak,
+          iValley,
+          ilAvg,
+          d2Ratio,
+          dvCapMv: dvCapVolts * 1e3,
+          dvEsrMv: dvEsrVolts * 1e3,
+          dvTotalMv: dvTotalVolts * 1e3,
+          pout,
+          pin,
+          pSw,
+          pDiode,
+          pDcr,
+          pEsr,
+          pIq,
+          pLossTotal,
+          buckEffPct,
+          ldoEffPct,
+          ldoHeatWatts
+        };
+      }
+
+      function applyLanguage() {
+        const dict = I18N[state.lang];
+        document.documentElement.lang = state.lang === 'zh' ? 'zh-CN' : 'en';
+
+        el.btnEn.className = state.lang === 'en'
+          ? 'px-2.5 py-1 rounded-md text-xs font-medium transition bg-sky-500 text-slate-950 font-semibold'
+          : 'px-2.5 py-1 rounded-md text-xs font-medium transition text-slate-400 hover:text-white';
+        el.btnZh.className = state.lang === 'zh'
+          ? 'px-2.5 py-1 rounded-md text-xs font-medium transition bg-sky-500 text-slate-950 font-semibold'
+          : 'px-2.5 py-1 rounded-md text-xs font-medium transition text-slate-400 hover:text-white';
+
+        el.modeRealistic.className = state.realistic
+          ? 'px-2.5 py-1 rounded-md text-xs font-medium transition bg-amber-500 text-slate-950 font-semibold'
+          : 'px-2.5 py-1 rounded-md text-xs font-medium transition text-slate-400 hover:text-white';
+        el.modeIdeal.className = !state.realistic
+          ? 'px-2.5 py-1 rounded-md text-xs font-medium transition bg-sky-500 text-slate-950 font-semibold'
+          : 'px-2.5 py-1 rounded-md text-xs font-medium transition text-slate-400 hover:text-white';
+
+        const map = {
+          't-title': dict.title,
+          't-subtitle': dict.subtitle,
+          'mode-realistic': dict.modeReal,
+          'mode-ideal': dict.modeIdeal,
+          't-bench-label': dict.benchLabel,
+          't-pause-label': state.paused ? dict.resume : dict.pause,
+          't-reset-label': dict.reset,
+          't-m-duty': dict.mDuty,
+          't-m-mode': dict.mMode,
+          't-m-ripple-i': dict.mRippleI,
+          't-m-avg-i': dict.mAvgI,
+          't-m-ripple-v': dict.mRippleV,
+          't-m-eff': dict.mEff,
+          't-params-title': dict.paramsTitle,
+          't-direct-hint': dict.directHint,
+          't-lbl-vin': dict.lblVin,
+          't-lbl-vout': dict.lblVout,
+          't-presets-lbl': dict.presetsLbl,
+          't-lbl-fsw': dict.lblFsw,
+          't-lbl-l': dict.lblL,
+          't-lbl-c': dict.lblC,
+          't-lbl-esr': dict.lblEsr,
+          't-lbl-iload': dict.lblIload,
+          't-transient-btn': dict.transientBtn,
+          't-nonideal-hdr': dict.nonidealHdr,
+          't-lbl-vf': dict.lblVf,
+          't-lbl-vsw': dict.lblVsw,
+          't-lbl-dcr': dict.lblDcr,
+          't-schem-title': dict.schemTitle,
+          't-schem-sub': dict.schemSub,
+          't-scope-title': dict.scopeTitle,
+          't-scope-sub': dict.scopeSub,
+          't-scope-leg-vout': dict.scopeLegVout,
+          't-loss-title': dict.lossTitle,
+          't-loss-sub': dict.lossSub,
+          't-rip-esr-hdr': dict.ripEsrHdr,
+          't-rip-cap-hdr': dict.ripCapHdr,
+          't-rip-tot-hdr': dict.ripTotHdr,
+          't-bar-lbl': dict.barLbl,
+          't-th-src': dict.thSrc,
+          't-th-eq': dict.thEq,
+          't-th-w': dict.thW,
+          't-th-pct': dict.thPct,
+          't-l-sw': dict.lSw,
+          't-l-diode': dict.lDiode,
+          't-l-dcr': dict.lDcr,
+          't-l-esr': dict.lEsr,
+          't-l-iq': dict.lIq,
+          't-ref-title': dict.refTitle,
+          't-ref-sub': dict.refSub,
+          't-dean-title': dict.deanTitle,
+          't-dean-desc': dict.deanDesc,
+          't-dean-p1': dict.deanP1,
+          't-dean-p2': dict.deanP2,
+          't-out-title': dict.outTitle,
+          't-out-desc': dict.outDesc,
+          't-kf-p1': dict.kfP1,
+          't-kf-p2': dict.kfP2,
+          't-rpp-title': dict.rppTitle,
+          't-rpp-p1': dict.rppP1,
+          't-rpp-p2': dict.rppP2
+        };
+
+        for (const [id, text] of Object.entries(map)) {
+          const node = document.getElementById(id);
+          if (node) node.innerHTML = text;
+        }
+
+        updateDashboard(computePhysics());
+      }
+
+      function highlightPresetButtons() {
+        el.presetButtons.forEach((btn) => {
+          const val = parseFloat(btn.dataset.presetVout);
+          const active = Math.abs(state.vout - val) < 0.05;
+          btn.className = active
+            ? 'preset-vout-btn px-2.5 py-0.5 rounded text-xs font-mono font-medium bg-emerald-500/20 text-emerald-300 border border-emerald-500/50 transition'
+            : 'preset-vout-btn px-2.5 py-0.5 rounded text-xs font-mono font-medium bg-slate-800 hover:bg-emerald-500/20 hover:text-emerald-300 text-slate-300 border border-slate-700 transition';
+        });
+      }
+
+      function syncInputsFromState(skipNumField = '') {
+        el.vinSlider.value = clamp(state.vin, 12, 36);
+        if (skipNumField !== 'vin') el.vinNum.value = state.vin;
+
+        el.voutSlider.value = clamp(state.vout, 5, 12);
+        if (skipNumField !== 'vout') el.voutNum.value = state.vout;
+
+        el.fswSlider.value = clamp(state.fswKHz, 20, 500);
+        if (skipNumField !== 'fsw') el.fswNum.value = state.fswKHz;
+
+        el.lSlider.value = clamp(state.lMicroH, 10, 220);
+        if (skipNumField !== 'l') el.lNum.value = state.lMicroH;
+
+        el.cSlider.value = clamp(state.cMicroF, 10, 1000);
+        if (skipNumField !== 'c') el.cNum.value = state.cMicroF;
+
+        el.esrSlider.value = clamp(state.esrMilliOhm, 5, 300);
+        if (skipNumField !== 'esr') el.esrNum.value = state.esrMilliOhm;
+
+        el.iloadSlider.value = clamp(state.iload, 0.05, 5.0);
+        if (skipNumField !== 'iload') el.iloadNum.value = state.iload;
+
+        el.vfSlider.value = clamp(state.vf, 0.15, 1.0);
+        if (skipNumField !== 'vf') el.vfNum.value = state.vf;
+
+        el.vswSlider.value = clamp(state.vsw, 0.05, 2.0);
+        if (skipNumField !== 'vsw') el.vswNum.value = state.vsw;
+
+        el.dcrSlider.value = clamp(state.dcrMilliOhm, 5, 300);
+        if (skipNumField !== 'dcr') el.dcrNum.value = state.dcrMilliOhm;
+
+        highlightPresetButtons();
+        updateDashboard(computePhysics());
+      }
+
+      function updateDashboard(m) {
+        const dict = I18N[state.lang];
+
+        // Duty cycle
+        el.metricDuty.textContent = `${(m.duty * 100).toFixed(1)}%`;
+        el.metricDutyTag.textContent = state.realistic ? 'REAL' : 'IDEAL';
+        el.metricDutySub.textContent = `Ton: ${m.tonUs.toFixed(2)} µs (Id: ${(m.dIdeal * 100).toFixed(1)}%)`;
+
+        // CCM / DCM badge
+        el.metricIcritMini.textContent = `Icrit: ${m.iCrit.toFixed(2)}A`;
+        if (m.isCcm) {
+          el.metricModeBadge.textContent = 'CCM';
+          el.metricModeBadge.className = 'inline-flex items-center px-2 py-0.5 rounded-md text-xs font-mono font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30';
+          el.metricModeSub.textContent = dict.ccmSub;
+        } else {
+          el.metricModeBadge.textContent = 'DCM';
+          el.metricModeBadge.className = 'inline-flex items-center px-2 py-0.5 rounded-md text-xs font-mono font-semibold bg-amber-500/15 text-amber-300 border border-amber-500/30';
+          el.metricModeSub.textContent = dict.dcmSub;
+        }
+
+        // Inductor ripple
+        el.metricDil.textContent = `${m.dIl.toFixed(2)} A`;
+        el.metricIpeak.textContent = `Pk: ${m.iPeak.toFixed(2)} A | Vl: ${m.iValley.toFixed(2)} A`;
+
+        // Load current & Pout
+        el.metricIout.textContent = `${m.iload.toFixed(2)} A`;
+        el.metricPout.textContent = `Pout: ${m.pout.toFixed(2)} W`;
+        el.rloadReadout.textContent = `R_eq: ${m.rLoadEq.toFixed(2)} Ω`;
+
+        // Total output ripple & ESR vs Cap breakdown
+        el.metricDvout.textContent = `${m.dvTotalMv.toFixed(1)} mV`;
+        el.metricDvoutSub.textContent = `ESR: ${m.dvEsrMv.toFixed(1)}mV | C: ${m.dvCapMv.toFixed(1)}mV`;
+
+        el.valRipEsr.textContent = `${m.dvEsrMv.toFixed(1)} mV`;
+        el.valRipCap.textContent = `${m.dvCapMv.toFixed(1)} mV`;
+        el.valRipTot.textContent = `${m.dvTotalMv.toFixed(1)} mV`;
+        const esrPctOfRipple = m.dvTotalMv > 0.01 ? clamp((m.dvEsrMv / m.dvTotalMv) * 100, 0, 100) : 0;
+        el.valRipShare.textContent = state.lang === 'zh'
+          ? `ESR 占总纹波的 ${esrPctOfRipple.toFixed(1)}%`
+          : `ESR accounts for ${esrPctOfRipple.toFixed(1)}% of ripple`;
+
+        // Efficiency & Loss breakdown
+        el.metricEff.textContent = `${m.buckEffPct.toFixed(1)}%`;
+        el.metricLdoEff.textContent = `Loss: ${m.pLossTotal.toFixed(2)}W (LDO: ${m.ldoEffPct.toFixed(1)}%)`;
+
+        el.lossPin.textContent = `${m.pin.toFixed(2)} W`;
+        el.lossPout.textContent = `${m.pout.toFixed(2)} W`;
+        el.lossPtotal.textContent = `${m.pLossTotal.toFixed(2)} W`;
+        el.tBarEff.textContent = `η = Pout / Pin = ${m.buckEffPct.toFixed(1)}%`;
+
+        const safePin = Math.max(0.01, m.pin);
+        el.barPout.style.width = `${(m.pout / safePin) * 100}%`;
+        el.barSw.style.width = `${(m.pSw / safePin) * 100}%`;
+        el.barDiode.style.width = `${(m.pDiode / safePin) * 100}%`;
+        el.barDcr.style.width = `${(m.pDcr / safePin) * 100}%`;
+        el.barEsr.style.width = `${((m.pEsr + m.pIq) / safePin) * 100}%`;
+
+        const safeLoss = Math.max(1e-6, m.pLossTotal);
+        const fmtPct = (w) => m.pLossTotal > 1e-5 ? `${((w / safeLoss) * 100).toFixed(1)}%` : '0.0%';
+
+        el.lossSwW.textContent = `${m.pSw.toFixed(2)} W`;
+        el.lossSwPct.textContent = fmtPct(m.pSw);
+        el.lossDiodeW.textContent = `${m.pDiode.toFixed(2)} W`;
+        el.lossDiodePct.textContent = fmtPct(m.pDiode);
+        el.lossDcrW.textContent = `${m.pDcr.toFixed(2)} W`;
+        el.lossDcrPct.textContent = fmtPct(m.pDcr);
+        el.lossEsrW.textContent = `${m.pEsr.toFixed(3)} W`;
+        el.lossEsrPct.textContent = fmtPct(m.pEsr);
+        el.lossIqW.textContent = `${m.pIq.toFixed(2)} W`;
+        el.lossIqPct.textContent = fmtPct(m.pIq);
+
+        // SVG schematic labels
+        el.svgVinText.textContent = `${m.vin.toFixed(1)} V`;
+        el.svgVswTag.textContent = state.realistic ? `Vsw=${m.vsw.toFixed(2)}V` : 'Ideal SW';
+        el.svgVfTag.textContent = state.realistic ? `Vf=${m.vf.toFixed(2)}V` : 'Vf=0V';
+        el.svgLLabel.textContent = `L = ${state.lMicroH} µH`;
+        el.svgDcrTag.textContent = state.realistic ? `DCR: ${state.dcrMilliOhm}mΩ` : 'DCR: 0mΩ';
+        el.svgIlLabel.textContent = `iL: ${m.ilAvg.toFixed(2)} A`;
+        el.svgVoutLabel.textContent = `Vout = ${m.vout.toFixed(1)} V`;
+        el.svgEsrTag.textContent = state.realistic ? `ESR ${state.esrMilliOhm}mΩ` : 'ESR 0mΩ';
+        el.svgCLabel.textContent = `Cout ${state.cMicroF}µF`;
+        el.svgIoutLabel.textContent = `${m.iload.toFixed(2)} A`;
+        el.svgRloadLabel.textContent = `${m.rLoadEq.toFixed(1)} Ω`;
+      }
+
+      // Animation & Oscilloscope State
+      let phase = 0.25;
+      let lastTimestamp = null;
+
+      function updateSchematicAnimation(m, isSwitchOn) {
+        if (isSwitchOn) {
+          el.svgSwitchArm.setAttribute('x2', '278');
+          el.svgSwitchArm.setAttribute('y2', '85');
+          el.svgSwitchArm.setAttribute('stroke', '#38bdf8');
+
+          el.svgDiodePoly.setAttribute('stroke', '#475569');
+          el.svgDiodePoly.setAttribute('fill', '#0f172a');
+
+          el.flowTon.setAttribute('opacity', '0.95');
+          el.flowToff.setAttribute('opacity', '0.15');
+
+          el.phaseBadge.textContent = 'TON: Q1 ON • D1 OFF';
+          el.phaseBadge.className = 'px-2.5 py-1 rounded-md bg-sky-500/15 text-sky-300 border border-sky-500/30 font-semibold';
+        } else {
+          el.svgSwitchArm.setAttribute('x2', '272');
+          el.svgSwitchArm.setAttribute('y2', '62');
+          el.svgSwitchArm.setAttribute('stroke', '#64748b');
+
+          el.svgDiodePoly.setAttribute('stroke', '#f59e0b');
+          el.svgDiodePoly.setAttribute('fill', 'rgba(245, 158, 11, 0.22)');
+
+          el.flowTon.setAttribute('opacity', '0.15');
+          el.flowToff.setAttribute('opacity', '0.95');
+
+          el.phaseBadge.textContent = 'TOFF: Q1 OFF • D1 ON';
+          el.phaseBadge.className = 'px-2.5 py-1 rounded-md bg-amber-500/15 text-amber-300 border border-amber-500/30 font-semibold';
+        }
+
+        const pauseClass = state.paused ? ' flow-paused' : '';
+        el.flowTon.setAttribute('class', 'flow-active' + pauseClass);
+        el.flowToff.setAttribute('class', 'flow-active' + pauseClass);
+        el.flowLoad.setAttribute('class', 'flow-active' + pauseClass);
+      }
+
+      function resizeCanvas() {
+        const canvas = el.scopeCanvas;
+        const rect = canvas.getBoundingClientRect();
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        const targetHeight = window.innerWidth < 640 ? 250 : 285;
+
+        canvas.style.height = `${targetHeight}px`;
+        const widthPx = Math.max(300, Math.floor(rect.width * dpr));
+        const heightPx = Math.floor(targetHeight * dpr);
+
+        if (canvas.width !== widthPx || canvas.height !== heightPx) {
+          canvas.width = widthPx;
+          canvas.height = heightPx;
+        }
+      }
+
+      /**
+       * Samples instantaneous switch-node voltage vSW(t), inductor current iL(t),
+       * and realistic ESR + capacitive output voltage ripple Δvout(t) across 2.5 switching cycles.
+       */
+      function sampleWaveforms(u, m) {
+        const cyclePos = u % 1;
+        const d = m.duty;
+        const on = cyclePos < d;
+
+        // Switch node voltage: Vin - Vsw during TON; -Vf during diode freewheeling; Vout in DCM idle
+        let vSw;
+        if (m.isCcm) {
+          vSw = on ? Math.max(0, m.vin - m.vsw) : -m.vf;
+        } else {
+          if (on) vSw = Math.max(0, m.vin - m.vsw);
+          else if (cyclePos < d + m.d2Ratio) vSw = -m.vf;
+          else vSw = m.vout;
+        }
+
+        // Instantaneous inductor current iL(t)
+        let iL;
+        if (m.isCcm) {
+          if (on) {
+            iL = m.iValley + m.dIl * (cyclePos / Math.max(0.01, d));
+          } else {
+            const offFrac = (cyclePos - d) / Math.max(0.01, 1 - d);
+            iL = m.iPeak - m.dIl * offFrac;
+          }
+        } else {
+          if (on) {
+            iL = m.dIl * (cyclePos / Math.max(0.01, d));
+          } else if (cyclePos < d + m.d2Ratio) {
+            const fallFrac = (cyclePos - d) / Math.max(0.01, m.d2Ratio);
+            iL = Math.max(0, m.dIl * (1 - fallFrac));
+          } else {
+            iL = 0;
+          }
+        }
+
+        // Capacitor AC current ic(t) = iL(t) - Iload
+        const iCapAc = iL - m.iload;
+
+        // 1. ESR ripple component: Δv_esr(t) = ic(t) * R_ESR (in mV) -> sawtooth/triangle proportional to iL(t) - Iload!
+        const dvEsrInstantMv = iCapAc * m.esr * 1e3;
+
+        // 2. Capacitive charge integral component (parabolic segments): Δv_cap(t)
+        // Integral of ic(t) over cycle shifted so average = 0
+        let capShapeNorm;
+        if (on) {
+          const x = cyclePos / Math.max(0.01, d);
+          capShapeNorm = (x * x - x + 1 / 6);
+        } else {
+          const x = (cyclePos - d) / Math.max(0.01, 1 - d);
+          capShapeNorm = -(x * x - x + 1 / 6);
+        }
+        const dvCapInstantMv = m.dvCapMv * 3.0 * capShapeNorm;
+
+        const dvOutTotalMv = dvEsrInstantMv + dvCapInstantMv;
+
+        return { vSw, iL, dvOutTotalMv, dvCapInstantMv, on };
+      }
+
+      function renderScope(m) {
+        const canvas = el.scopeCanvas;
+        const ctx = canvas.getContext('2d');
+        const w = canvas.width;
+        const h = canvas.height;
+
+        ctx.clearRect(0, 0, w, h);
+        ctx.fillStyle = '#060a12';
+        ctx.fillRect(0, 0, w, h);
+
+        const padLeft = 14;
+        const padRight = 14;
+        const plotW = w - padLeft - padRight;
+
+        const laneH = h / 3;
+        const lanes = [
+          { y0: 0, h: laneH, label: `vSW (0–${m.vin.toFixed(0)}V)` },
+          { y0: laneH, h: laneH, label: `iL (Pk ${m.iPeak.toFixed(2)}A | Avg ${m.iload.toFixed(2)}A)` },
+          { y0: laneH * 2, h: laneH, label: `ΔVout (±${(m.dvTotalMv * 0.5).toFixed(1)}mV pk | ${m.dvTotalMv.toFixed(1)}mV pp)` }
+        ];
+
+        ctx.save();
+        ctx.strokeStyle = '#131c2e';
+        ctx.lineWidth = 1;
+
+        for (let i = 0; i <= 10; i++) {
+          const x = padLeft + (plotW * i) / 10;
+          ctx.beginPath();
+          ctx.moveTo(x, 0);
+          ctx.lineTo(x, h);
+          ctx.stroke();
+        }
+
+        ctx.font = `${Math.max(10, Math.round(h * 0.039))}px "JetBrains Mono", monospace`;
+        lanes.forEach((lane, idx) => {
+          if (idx > 0) {
+            ctx.strokeStyle = '#1e293b';
+            ctx.beginPath();
+            ctx.moveTo(padLeft, lane.y0);
+            ctx.lineTo(w - padRight, lane.y0);
+            ctx.stroke();
+          }
+          ctx.fillStyle = 'rgba(148, 163, 184, 0.78)';
+          ctx.fillText(lane.label, padLeft + 6, lane.y0 + Math.max(14, Math.round(lane.h * 0.21)));
+        });
+
+        const cyclesShown = 2.5;
+        const steps = Math.max(300, Math.floor(plotW));
+        const vMaxScope = Math.max(30, m.vin * 1.1);
+        const iMaxScope = Math.max(2.5, m.iPeak * 1.25);
+        const rippleHalfMax = Math.max(8, m.dvTotalMv * 0.72);
+
+        // Lane 0: Switch Node Voltage vSW(t)
+        ctx.strokeStyle = '#38bdf8';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        for (let s = 0; s <= steps; s++) {
+          const frac = s / steps;
+          const u = frac * cyclesShown + phase;
+          const sample = sampleWaveforms(u, m);
+          const x = padLeft + frac * plotW;
+          const normV = clamp(sample.vSw / vMaxScope, -0.05, 1);
+          const y = lanes[0].y0 + lanes[0].h * 0.80 - normV * (lanes[0].h * 0.54);
+          if (s === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        }
+        ctx.stroke();
+
+        // Lane 1: Average Iload dashed reference line
+        const avgNorm = clamp(m.iload / iMaxScope, 0, 1);
+        const avgY = lanes[1].y0 + lanes[1].h * 0.84 - avgNorm * (lanes[1].h * 0.58);
+        ctx.save();
+        ctx.strokeStyle = 'rgba(16, 185, 129, 0.55)';
+        ctx.setLineDash([5, 5]);
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.moveTo(padLeft, avgY);
+        ctx.lineTo(w - padRight, avgY);
+        ctx.stroke();
+        ctx.restore();
+
+        // Lane 1: Inductor Current iL(t)
+        ctx.strokeStyle = '#fbbf24';
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        for (let s = 0; s <= steps; s++) {
+          const frac = s / steps;
+          const u = frac * cyclesShown + phase;
+          const sample = sampleWaveforms(u, m);
+          const x = padLeft + frac * plotW;
+          const normI = clamp(sample.iL / iMaxScope, 0, 1);
+          const y = lanes[1].y0 + lanes[1].h * 0.84 - normI * (lanes[1].h * 0.58);
+          if (s === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        }
+        ctx.stroke();
+
+        // Lane 2: Zero-AC center reference
+        const centerY = lanes[2].y0 + lanes[2].h * 0.56;
+        ctx.save();
+        ctx.strokeStyle = 'rgba(148, 163, 184, 0.25)';
+        ctx.setLineDash([3, 4]);
+        ctx.beginPath();
+        ctx.moveTo(padLeft, centerY);
+        ctx.lineTo(w - padRight, centerY);
+        ctx.stroke();
+        ctx.restore();
+
+        // Lane 2: Optional subtle dashed trace of pure capacitive ripple for comparison when in Realistic mode
+        if (state.realistic && m.dvEsrMv > 0.5) {
+          ctx.save();
+          ctx.strokeStyle = 'rgba(56, 189, 248, 0.45)';
+          ctx.setLineDash([4, 4]);
+          ctx.lineWidth = 1.3;
+          ctx.beginPath();
+          for (let s = 0; s <= steps; s++) {
+            const frac = s / steps;
+            const u = frac * cyclesShown + phase;
+            const sample = sampleWaveforms(u, m);
+            const x = padLeft + frac * plotW;
+            const normCap = clamp(sample.dvCapInstantMv / rippleHalfMax, -1, 1);
+            const y = centerY - normCap * (lanes[2].h * 0.30);
+            if (s === 0) ctx.moveTo(x, y);
+            else ctx.lineTo(x, y);
+          }
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        // Lane 2: Total Output Voltage Ripple Δvout(t) + Load Transient Envelope if active
+        ctx.strokeStyle = '#a78bfa';
+        ctx.lineWidth = 2.1;
+        ctx.beginPath();
+        for (let s = 0; s <= steps; s++) {
+          const frac = s / steps;
+          const u = frac * cyclesShown + phase;
+          const sample = sampleWaveforms(u, m);
+          const x = padLeft + frac * plotW;
+
+          // Damped second-order closed-loop transient response overlay when load step triggered
+          let transientOffsetMv = 0;
+          if (state.transientActive) {
+            const tNorm = clamp(state.transientTimer / 1.4, 0, 1);
+            // Step happens at frac = 0.2 across screen; damped recovery afterwards
+            const envelope = Math.exp(-4.5 * tNorm) * Math.sin(Math.PI * 3.2 * tNorm);
+            const stepMagMv = Math.max(35, m.dvTotalMv * 1.4);
+            transientOffsetMv = -state.transientSign * stepMagMv * envelope;
+          }
+
+          const totalInstantMv = sample.dvOutTotalMv + transientOffsetMv;
+          const normRipple = clamp(totalInstantMv / rippleHalfMax, -1.15, 1.15);
+          const y = centerY - normRipple * (lanes[2].h * 0.30);
+          if (s === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        }
+        ctx.stroke();
+
+        ctx.restore();
+      }
+
+      function tick(timestamp) {
+        if (lastTimestamp === null) lastTimestamp = timestamp;
+        const dt = Math.min(0.1, (timestamp - lastTimestamp) / 1000);
+        lastTimestamp = timestamp;
+
+        const m = computePhysics();
+
+        if (!state.paused) {
+          const cyclesPerSec = 0.65 + (state.fswKHz / 500) * 1.35;
+          phase = (phase + dt * cyclesPerSec) % 1;
+
+          if (state.transientActive) {
+            state.transientTimer += dt;
+            if (state.transientTimer >= 1.4) {
+              state.transientActive = false;
+              state.transientTimer = 0;
+            }
+          }
+        }
+
+        const currentSample = sampleWaveforms(phase, m);
+        updateSchematicAnimation(m, currentSample.on);
+        renderScope(m);
+
+        requestAnimationFrame(tick);
+      }
+
+      // Bind synchronized slider + direct numeric input helper
+      function bindParamPair(sliderEl, numEl, stateKey, minVal, maxVal) {
+        sliderEl.addEventListener('input', (e) => {
+          const v = parseFloat(e.target.value);
+          if (!Number.isNaN(v)) {
+            state[stateKey] = clamp(v, minVal, maxVal);
+            syncInputsFromState();
+          }
+        });
+        numEl.addEventListener('input', (e) => {
+          const v = parseFloat(e.target.value);
+          if (!Number.isNaN(v) && v >= minVal && v <= maxVal) {
+            state[stateKey] = v;
+            syncInputsFromState(stateKey);
+          }
+        });
+        numEl.addEventListener('change', (e) => {
+          const v = parseFloat(e.target.value);
+          state[stateKey] = Number.isNaN(v) ? BENCHMARK_STATE[stateKey] : clamp(v, minVal, maxVal);
+          syncInputsFromState();
+        });
+      }
+
+      function bindEvents() {
+        bindParamPair(el.vinSlider, el.vinNum, 'vin', 6, 40);
+        bindParamPair(el.voutSlider, el.voutNum, 'vout', 1.23, 24);
+        bindParamPair(el.fswSlider, el.fswNum, 'fswKHz', 10, 1000);
+        bindParamPair(el.lSlider, el.lNum, 'lMicroH', 1, 1000);
+        bindParamPair(el.cSlider, el.cNum, 'cMicroF', 1, 5000);
+        bindParamPair(el.esrSlider, el.esrNum, 'esrMilliOhm', 0, 1000);
+        bindParamPair(el.iloadSlider, el.iloadNum, 'iload', 0.01, 10);
+        bindParamPair(el.vfSlider, el.vfNum, 'vf', 0, 2);
+        bindParamPair(el.vswSlider, el.vswNum, 'vsw', 0, 3);
+        bindParamPair(el.dcrSlider, el.dcrNum, 'dcrMilliOhm', 0, 1000);
+
+        // Quick Vout presets
+        el.presetButtons.forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const target = parseFloat(btn.dataset.presetVout);
+            state.vout = clamp(target, 1.23, state.vin - 0.1);
+            syncInputsFromState();
+          });
+        });
+
+        // Realistic vs Idealized Mode Toggle
+        el.modeRealistic.addEventListener('click', () => {
+          state.realistic = true;
+          applyLanguage();
+        });
+        el.modeIdeal.addEventListener('click', () => {
+          state.realistic = false;
+          applyLanguage();
+        });
+
+        // One-Click LTspice Benchmark Button
+        el.btnBenchmark.addEventListener('click', () => {
+          Object.assign(state, BENCHMARK_STATE);
+          syncInputsFromState();
+          applyLanguage();
+        });
+
+        // Load Transient Step Button (0.5A <-> 2.0A)
+        el.btnTransient.addEventListener('click', () => {
+          const nextI = Math.abs(state.iload - 2.0) < 0.15 ? 0.5 : 2.0;
+          state.transientSign = nextI > state.iload ? 1 : -1;
+          state.iload = nextI;
+          state.transientActive = true;
+          state.transientTimer = 0;
+          syncInputsFromState();
+        });
+
+        // Pause / Resume
+        el.btnPause.addEventListener('click', () => {
+          state.paused = !state.paused;
+          el.pauseIcon.textContent = state.paused ? '▶' : '⏸';
+          applyLanguage();
+        });
+
+        // Reset
+        el.btnReset.addEventListener('click', () => {
+          const currentLang = state.lang;
+          Object.assign(state, BENCHMARK_STATE, {
+            lang: currentLang,
+            paused: false,
+            transientActive: false,
+            transientTimer: 0
+          });
+          el.pauseIcon.textContent = '⏸';
+          syncInputsFromState();
+          applyLanguage();
+        });
+
+        // Language toggle
+        el.btnEn.addEventListener('click', () => {
+          state.lang = 'en';
+          applyLanguage();
+        });
+        el.btnZh.addEventListener('click', () => {
+          state.lang = 'zh';
+          applyLanguage();
+        });
+
+        window.addEventListener('resize', () => {
+          resizeCanvas();
+          renderScope(computePhysics());
+        });
+      }
+
+      // Initialize
+      bindEvents();
+      resizeCanvas();
+      syncInputsFromState();
+      applyLanguage();
+      requestAnimationFrame(tick);
+    })();
+  </script>
+</body>
+</html>
